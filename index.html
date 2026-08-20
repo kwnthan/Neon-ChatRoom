@@ -1,1 +1,509 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Πραγματικό Chat Room (Χωρίς localStorage)</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body {
+            background: #f0f4ff;
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 16px;
+        }
+        .hidden { display: none !important; }
 
+        /* Modal εισόδου */
+        #nameModal {
+            position: fixed; top:0; left:0; right:0; bottom:0;
+            background: rgba(0,0,0,0.6);
+            display:flex; justify-content:center; align-items:center;
+            z-index: 100;
+        }
+        #nameModal.hidden { display:none !important; }
+
+        .modal-content {
+            background: white; padding: 30px; border-radius: 20px;
+            width: 90%; max-width: 400px; text-align: center;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+        }
+        .modal-content h2 { font-size: 1.5rem; margin-bottom: 8px; }
+        .modal-content p { color:#64748b; margin-bottom: 20px; }
+        .modal-content input {
+            width: 100%; padding: 12px 16px; border: 2px solid #e2e8f0;
+            border-radius: 10px; font-size: 1rem; margin-bottom: 16px;
+            outline: none;
+        }
+        .modal-content input:focus { border-color:#5a67d8; }
+        .modal-content button {
+            padding: 12px 24px; background:#5a67d8; color:white;
+            border: none; border-radius: 10px; font-weight: bold; cursor: pointer;
+            width: 100%; transition: background 0.2s;
+        }
+        .modal-content button:hover { background:#4c51bf; }
+
+        /* Chat container */
+        #chatContainer {
+            display: none;
+            width: 100%;
+            max-width: 900px;
+            height: 85vh;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            overflow: hidden;
+            flex-direction: row;
+        }
+        #chatContainer.visible { display: flex; }
+
+        .online-sidebar {
+            width: 220px;
+            background: #f8fafc;
+            border-right: 1px solid #e2e8f0;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            flex-shrink: 0;
+        }
+        .online-sidebar h3 { font-size: 1rem; margin-bottom: 16px; }
+        .online-list { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:4px; }
+        .online-user {
+            display:flex; align-items:center; gap:8px; padding:8px 10px;
+            border-radius:8px; cursor:pointer; transition:background 0.2s;
+            font-size:0.9rem; white-space:nowrap;
+        }
+        .online-user:hover { background:#eef2ff; }
+        .online-user .status-dot { width:8px; height:8px; background:#22c55e; border-radius:50%; flex-shrink:0; }
+        .online-user .kick-btn {
+            background:none; border:none; cursor:pointer; font-size:0.8rem;
+            margin-left:auto; color:#ef4444; padding:2px 4px; border-radius:4px;
+        }
+        .online-user .kick-btn:hover { background:#fee2e2; }
+
+        .chat-main { flex:1; display:flex; flex-direction:column; min-width:0; }
+        .chat-header {
+            padding:16px 20px; border-bottom:1px solid #e2e8f0;
+            display:flex; justify-content:space-between; align-items:center;
+            flex-wrap:wrap; gap:10px;
+        }
+        .chat-header h2 { font-size:1.2rem; }
+        .header-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+        .change-name-btn {
+            background:#e0e7ff; border:none; padding:6px 12px;
+            border-radius:8px; cursor:pointer; font-size:0.85rem;
+        }
+        .recipient-select { display:flex; align-items:center; gap:8px; }
+        .recipient-select label { font-size:0.85rem; color:#64748b; }
+        .recipient-select select {
+            padding:6px 10px; border-radius:8px; border:1px solid #e2e8f0;
+            background:white; font-size:0.85rem; outline:none;
+        }
+
+        .messages-area {
+            flex:1; overflow-y:auto; padding:20px;
+            display:flex; flex-direction:column; gap:10px; background:#fafbff;
+        }
+        .message {
+            max-width:75%; padding:10px 14px; border-radius:12px;
+            word-wrap:break-word; box-shadow:0 1px 3px rgba(0,0,0,0.05);
+            animation:msgIn 0.2s ease; position:relative;
+        }
+        @keyframes msgIn { from{opacity:0; transform:translateY(5px);} to{opacity:1; transform:translateY(0);} }
+        .message.own { align-self:flex-end; background:#5a67d8; color:white; border-bottom-right-radius:4px; }
+        .message.other { align-self:flex-start; background:#f1f5f9; color:#1a202c; border-bottom-left-radius:4px; }
+        .message.private { background:#fef3c7; color:#92400e; border:1px dashed #f59e0b; }
+        .message .msg-header { display:flex; justify-content:space-between; font-size:0.75rem; margin-bottom:4px; opacity:0.8; }
+        .message .text { font-size:0.95rem; line-height:1.4; }
+        .message .private-label { font-size:0.7rem; font-style:italic; margin-top:4px; opacity:0.7; }
+        .message .delete-btn {
+            background:none; border:none; cursor:pointer; font-size:0.7rem;
+            position:absolute; top:4px; right:4px; color:#ef4444;
+            padding:2px; border-radius:4px; display:none;
+        }
+        .message:hover .delete-btn { display:block; }
+        .message.own .delete-btn { color:white; }
+        .message .delete-btn:hover { background:rgba(0,0,0,0.1); }
+
+        .input-area {
+            display:flex; padding:12px 16px; border-top:1px solid #e2e8f0;
+            gap:8px; background:white;
+        }
+        .input-area input {
+            flex:1; padding:10px 14px; border:1px solid #e2e8f0;
+            border-radius:20px; font-size:0.95rem; outline:none; min-width:0;
+        }
+        .input-area input:focus { border-color:#5a67d8; }
+        .input-area button {
+            padding:10px 20px; background:#5a67d8; color:white;
+            border:none; border-radius:20px; font-weight:bold; cursor:pointer;
+            white-space:nowrap;
+        }
+        .input-area button:hover { background:#4c51bf; }
+
+        /* Modal αλλαγής ονόματος */
+        #changeNameModal {
+            position: fixed; top:0; left:0; right:0; bottom:0;
+            background: rgba(0,0,0,0.6);
+            display:none;
+            justify-content:center; align-items:center;
+            z-index: 200;
+        }
+        #changeNameModal.visible { display:flex; }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            body { padding:0; }
+            #chatContainer {
+                flex-direction: column;
+                height: 100vh;
+                max-width: 100%;
+                border-radius: 0;
+            }
+            .online-sidebar {
+                width: 100%;
+                border-right: none;
+                border-bottom: 1px solid #e2e8f0;
+                padding: 10px 12px;
+                flex-direction: row;
+                align-items: center;
+                flex-shrink: 0;
+                overflow-x: auto;
+            }
+            .online-sidebar h3 { margin-bottom:0; margin-right:12px; font-size:0.9rem; }
+            .online-list { flex-direction: row; gap:8px; overflow-y: visible; }
+            .online-user { padding:6px 10px; font-size:0.85rem; }
+            .chat-header { padding:10px 14px; flex-direction:column; align-items:flex-start; }
+            .header-actions { width:100%; justify-content:space-between; }
+            .recipient-select { width:100%; justify-content:space-between; }
+            .messages-area { padding:14px 12px; gap:8px; }
+            .message { max-width:85%; }
+            .input-area { padding:8px 10px; }
+        }
+    </style>
+</head>
+<body>
+    <!-- Modal εισόδου -->
+    <div id="nameModal">
+        <div class="modal-content">
+            <h2>Καλώς ήρθες! 👋</h2>
+            <p>Διάλεξε ένα όνομα για να μπεις στο chat room</p>
+            <input type="text" id="nameInput" placeholder="Το όνομά σου..." maxlength="20" autofocus>
+            <button type="button" onclick="handleJoin()">Είσοδος</button>
+        </div>
+    </div>
+
+    <!-- Modal αλλαγής ονόματος (κρυμμένο) -->
+    <div id="changeNameModal">
+        <div class="modal-content">
+            <h2>Αλλαγή Ονόματος ✏️</h2>
+            <p>Εισήγαγε το νέο σου όνομα</p>
+            <input type="text" id="newNameInput" placeholder="Νέο όνομα..." maxlength="20">
+            <button type="button" onclick="changeName()">Αλλαγή</button>
+        </div>
+    </div>
+
+    <!-- Chat Container -->
+    <div id="chatContainer">
+        <!-- Online sidebar -->
+        <div class="online-sidebar">
+            <h3>👥 Online</h3>
+            <div class="online-list" id="onlineList"></div>
+        </div>
+
+        <!-- Chat area -->
+        <div class="chat-main">
+            <div class="chat-header">
+                <h2>💬 Chat Room</h2>
+                <div class="header-actions">
+                    <button class="change-name-btn" onclick="openChangeNameModal()">Αλλαγή ονόματος</button>
+                    <div class="recipient-select">
+                        <label for="recipientSelect">Αποστολή προς:</label>
+                        <select id="recipientSelect">
+                            <option value="all">Όλοι (δημόσιο)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="messages-area" id="messagesArea"></div>
+
+            <div class="input-area">
+                <input type="text" id="messageInput" placeholder="Γράψε μήνυμα..." maxlength="500">
+                <button type="button" onclick="sendMessage()">Αποστολή</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        console.log('✅ Script φορτώθηκε.');
+
+        // ---------- Μεταβλητές ----------
+        let myUsername = '';
+        let myId = '';
+        let isAdmin = false;
+
+        // Μνήμη (δεν χρησιμοποιούμε localStorage)
+        let messages = [];            // Λίστα μηνυμάτων
+        let onlineUsers = {};         // Σύνδεσμοι (id -> { username, lastSeen })
+        let bannedUsers = [];        // Αποκλεισμένα ονόματα
+
+        const HEARTBEAT_INTERVAL = 2000;
+
+        // ---------- Βοηθητικές ----------
+        function generateId() {
+            return Date.now().toString(36) + Math.random().toString(36).substr(2, 6);
+        }
+        function getTime() {
+            return new Date().toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit' });
+        }
+
+        // ---------- Διαχείριση μηνυμάτων ----------
+        function filterMessagesForMe(all, myName) {
+            return all.filter(msg => msg.to === 'all' || msg.sender === myName || msg.to === myName);
+        }
+        function renderMessages() {
+            const visible = filterMessagesForMe(messages, myUsername);
+            const messagesArea = document.getElementById('messagesArea');
+            messagesArea.innerHTML = '';
+            visible.forEach(displayMessage);
+            messagesArea.scrollTop = messagesArea.scrollHeight;
+        }
+        function displayMessage(msg) {
+            const isOwn = msg.sender === myUsername;
+            const isPrivate = msg.to !== 'all';
+            const div = document.createElement('div');
+            div.className = 'message ' + (isOwn ? 'own' : 'other') + (isPrivate ? ' private' : '');
+
+            const header = document.createElement('div');
+            header.className = 'msg-header';
+            const sender = document.createElement('span');
+            sender.textContent = isOwn ? 'Εσύ' : msg.sender;
+            const time = document.createElement('span');
+            time.textContent = msg.time;
+            header.appendChild(sender);
+            header.appendChild(time);
+            div.appendChild(header);
+
+            const text = document.createElement('div');
+            text.className = 'text';
+            text.textContent = msg.text;
+            div.appendChild(text);
+
+            if (isPrivate) {
+                const label = document.createElement('div');
+                label.className = 'private-label';
+                label.textContent = isOwn ? 'Προσωπικό προς ' + msg.to : 'Προσωπικό μήνυμα';
+                div.appendChild(label);
+            }
+
+            if (isAdmin || isOwn) {
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'delete-btn';
+                deleteBtn.textContent = '🗑️';
+                deleteBtn.onclick = function() { deleteMessage(msg.id); };
+                div.appendChild(deleteBtn);
+            }
+
+            document.getElementById('messagesArea').appendChild(div);
+        }
+        function addMessage(sender, text, to) {
+            const newMsg = { id: generateId(), sender: sender, text: text, to: to, time: getTime() };
+            messages.push(newMsg);
+            renderMessages();
+        }
+        function deleteMessage(id) {
+            messages = messages.filter(msg => msg.id !== id);
+            renderMessages();
+        }
+
+        // ---------- Διαχείριση online χρηστών & bans ----------
+        function registerOnline() {
+            onlineUsers[myId] = { username: myUsername, lastSeen: Date.now() };
+            updateOnlineUI();
+        }
+        function unregisterOnline() {
+            delete onlineUsers[myId];
+        }
+        function updateOnlineUI() {
+            const now = Date.now();
+            const online = [];
+            for (const id in onlineUsers) {
+                if (now - onlineUsers[id].lastSeen > 10000) {
+                    delete onlineUsers[id];
+                } else {
+                    online.push({ id, username: onlineUsers[id].username });
+                }
+            }
+
+            const onlineListEl = document.getElementById('onlineList');
+            onlineListEl.innerHTML = '';
+            online.forEach(user => {
+                const div = document.createElement('div');
+                div.className = 'online-user';
+                div.innerHTML = `<span class="status-dot"></span><span>${user.username}${user.id === myId ? ' (εσύ)' : ''}</span>`;
+
+                if (isAdmin && user.id !== myId) {
+                    const kickBtn = document.createElement('button');
+                    kickBtn.className = 'kick-btn';
+                    kickBtn.textContent = '🚫';
+                    kickBtn.onclick = function(e) {
+                        e.stopPropagation();
+                        kickUser(user.id, user.username);
+                    };
+                    div.appendChild(kickBtn);
+                }
+
+                if (user.id !== myId) {
+                    div.addEventListener('click', () => {
+                        document.getElementById('recipientSelect').value = user.username;
+                        document.getElementById('messageInput').focus();
+                    });
+                }
+                onlineListEl.appendChild(div);
+            });
+
+            // Ενημέρωση select παραληπτών
+            const selectEl = document.getElementById('recipientSelect');
+            const prev = selectEl.value;
+            selectEl.innerHTML = '<option value="all">Όλοι (δημόσιο)</option>';
+            online.forEach(user => {
+                if (user.id !== myId) {
+                    const opt = document.createElement('option');
+                    opt.value = user.username;
+                    opt.textContent = user.username;
+                    selectEl.appendChild(opt);
+                }
+            });
+            if (prev !== 'all' && online.some(u => u.username === prev && u.id !== myId)) {
+                selectEl.value = prev;
+            } else {
+                selectEl.value = 'all';
+            }
+        }
+        function kickUser(id, username) {
+            if (!bannedUsers.includes(username)) {
+                bannedUsers.push(username);
+            }
+            delete onlineUsers[id];
+            updateOnlineUI();
+            alert('Ο χρήστης ' + username + ' διώχθηκε και αποκλείστηκε.');
+        }
+
+        // ---------- Αλλαγή ονόματος ----------
+        function openChangeNameModal() {
+            document.getElementById('changeNameModal').classList.add('visible');
+            document.getElementById('newNameInput').value = '';
+            document.getElementById('newNameInput').focus();
+        }
+        function changeName() {
+            const newNameInput = document.getElementById('newNameInput');
+            const newName = newNameInput.value.trim();
+            if (newName.length < 2) {
+                alert('Το όνομα πρέπει να έχει τουλάχιστον 2 χαρακτήρες.');
+                return;
+            }
+            if (bannedUsers.includes(newName)) {
+                alert('Αυτό το όνομα είναι αποκλεισμένο. Διάλεξε άλλο.');
+                return;
+            }
+            const oldName = myUsername;
+            myUsername = newName;
+
+            // Ενημέρωση online λίστας
+            if (onlineUsers[myId]) {
+                onlineUsers[myId].username = myUsername;
+            }
+
+            // Ενημέρωση προηγούμενων μηνυμάτων
+            messages = messages.map(msg => {
+                if (msg.sender === oldName) msg.sender = newName;
+                if (msg.to === oldName) msg.to = newName;
+                return msg;
+            });
+
+            isAdmin = (myUsername === 'admin');
+
+            document.getElementById('changeNameModal').classList.remove('visible');
+            updateOnlineUI();
+            renderMessages();
+            alert('Το όνομά σου άλλαξε σε: ' + myUsername);
+        }
+
+        // ---------- Είσοδος ----------
+        function handleJoin() {
+            console.log('🖱️ Κουμπί εισόδου πατήθηκε');
+            const nameInput = document.getElementById('nameInput');
+            const name = nameInput.value.trim();
+            if (name.length < 2) {
+                alert('Παρακαλώ βάλε τουλάχιστον 2 χαρακτήρες.');
+                return;
+            }
+            if (bannedUsers.includes(name)) {
+                alert('Αυτό το όνομα είναι αποκλεισμένο. Διάλεξε άλλο.');
+                return;
+            }
+
+            myUsername = name;
+            myId = generateId();
+            isAdmin = (myUsername === 'admin');
+
+            // ⭐ Κρύβουμε το modal ΠΡΩΤΑ
+            document.getElementById('nameModal').classList.add('hidden');
+            document.getElementById('chatContainer').classList.add('visible');
+            document.getElementById('chatContainer').style.display = 'flex';
+            console.log('👤 Το modal κρύφτηκε, προχωράω...');
+
+            // Καλωσόρισμα
+            const welcomeMsg = {
+                id: generateId(),
+                sender: 'Σύστημα',
+                text: 'Καλώς ήρθες στο chat, ' + myUsername + '! Γράψε ένα μήνυμα 😊',
+                to: 'all',
+                time: getTime()
+            };
+            messages.push(welcomeMsg);
+
+            // Εγγραφή online
+            registerOnline();
+            renderMessages();
+
+            console.log('👤 Είσοδος επιτυχής: ' + myUsername);
+        }
+
+        // ---------- Αποστολή μηνύματος ----------
+        function sendMessage() {
+            if (!myUsername) return;
+            if (bannedUsers.includes(myUsername)) {
+                alert('Έχεις αποκλειστεί από τον διαχειριστή.');
+                return;
+            }
+            const text = document.getElementById('messageInput').value.trim();
+            if (!text) return;
+            const recipient = document.getElementById('recipientSelect').value;
+            addMessage(myUsername, text, recipient);
+            document.getElementById('messageInput').value = '';
+            document.getElementById('messageInput').focus();
+        }
+
+        // ---------- Heartbeat ----------
+        setInterval(() => {
+            if (myId && onlineUsers[myId]) {
+                onlineUsers[myId].lastSeen = Date.now();
+                updateOnlineUI();
+            }
+        }, HEARTBEAT_INTERVAL);
+
+        // ---------- Καθαρισμός ----------
+        window.addEventListener('beforeunload', () => {
+            if (myId) unregisterOnline();
+        });
+
+        // ---------- Εκκίνηση ----------
+        document.getElementById('nameModal').classList.remove('hidden');
+        document.getElementById('nameInput').focus();
+    </script>
+</body>
+</html>
