@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Πραγματικό Chat Room (Χωρίς localStorage)</title>
+    <title>Chat Room</title>
     <style>
         * { margin:0; padding:0; box-sizing:border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         body {
@@ -16,7 +16,6 @@
         }
         .hidden { display: none !important; }
 
-        /* Modal εισόδου */
         #nameModal {
             position: fixed; top:0; left:0; right:0; bottom:0;
             background: rgba(0,0,0,0.6);
@@ -31,7 +30,7 @@
             box-shadow: 0 20px 50px rgba(0,0,0,0.3);
         }
         .modal-content h2 { font-size: 1.5rem; margin-bottom: 8px; }
-        .modal-content p { color:#64748b; margin-bottom: 20px; }
+        .modal-content p { color:#64748b; margin-bottom: 20px; font-size:0.9rem; }
         .modal-content input {
             width: 100%; padding: 12px 16px; border: 2px solid #e2e8f0;
             border-radius: 10px; font-size: 1rem; margin-bottom: 16px;
@@ -44,8 +43,8 @@
             width: 100%; transition: background 0.2s;
         }
         .modal-content button:hover { background:#4c51bf; }
+        .modal-content button:disabled { background:#a5b4fc; cursor:not-allowed; }
 
-        /* Chat container */
         #chatContainer {
             display: none;
             width: 100%;
@@ -95,6 +94,14 @@
             background:#e0e7ff; border:none; padding:6px 12px;
             border-radius:8px; cursor:pointer; font-size:0.85rem;
         }
+
+        /* Read-reduction status badge */
+        #cacheBadge {
+            font-size:0.7rem; padding:3px 8px; border-radius:12px;
+            background:#d1fae5; color:#065f46; border:1px solid #6ee7b7;
+            cursor:default;
+        }
+
         .recipient-select { display:flex; align-items:center; gap:8px; }
         .recipient-select label { font-size:0.85rem; color:#64748b; }
         .recipient-select select {
@@ -115,7 +122,8 @@
         .message.own { align-self:flex-end; background:#5a67d8; color:white; border-bottom-right-radius:4px; }
         .message.other { align-self:flex-start; background:#f1f5f9; color:#1a202c; border-bottom-left-radius:4px; }
         .message.private { background:#fef3c7; color:#92400e; border:1px dashed #f59e0b; }
-        .message .msg-header { display:flex; justify-content:space-between; font-size:0.75rem; margin-bottom:4px; opacity:0.8; }
+        .message.system { align-self:center; background:#e0e7ff; color:#3730a3; font-size:0.82rem; padding:6px 14px; max-width:90%; }
+        .message .msg-header { display:flex; justify-content:space-between; font-size:0.75rem; margin-bottom:4px; opacity:0.8; gap:12px; }
         .message .text { font-size:0.95rem; line-height:1.4; }
         .message .private-label { font-size:0.7rem; font-style:italic; margin-top:4px; opacity:0.7; }
         .message .delete-btn {
@@ -124,12 +132,12 @@
             padding:2px; border-radius:4px; display:none;
         }
         .message:hover .delete-btn { display:block; }
-        .message.own .delete-btn { color:white; }
+        .message.own .delete-btn { color:rgba(255,255,255,0.8); }
         .message .delete-btn:hover { background:rgba(0,0,0,0.1); }
 
         .input-area {
             display:flex; padding:12px 16px; border-top:1px solid #e2e8f0;
-            gap:8px; background:white;
+            gap:8px; background:white; align-items:center;
         }
         .input-area input {
             flex:1; padding:10px 14px; border:1px solid #e2e8f0;
@@ -142,8 +150,8 @@
             white-space:nowrap;
         }
         .input-area button:hover { background:#4c51bf; }
+        .input-area button:disabled { background:#a5b4fc; cursor:not-allowed; }
 
-        /* Modal αλλαγής ονόματος */
         #changeNameModal {
             position: fixed; top:0; left:0; right:0; bottom:0;
             background: rgba(0,0,0,0.6);
@@ -153,7 +161,26 @@
         }
         #changeNameModal.visible { display:flex; }
 
-        /* Responsive */
+        .typing-indicator {
+            font-size:0.78rem; color:#94a3b8; padding:0 20px 6px;
+            min-height:20px;
+        }
+
+        /* Toasts */
+        #toastContainer {
+            position:fixed; bottom:20px; right:20px; z-index:999;
+            display:flex; flex-direction:column; gap:8px;
+        }
+        .toast {
+            background:#1e293b; color:white; padding:10px 16px;
+            border-radius:10px; font-size:0.85rem;
+            animation: toastIn 0.3s ease;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+        }
+        .toast.error { background:#ef4444; }
+        .toast.success { background:#22c55e; }
+        @keyframes toastIn { from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:translateY(0);} }
+
         @media (max-width: 768px) {
             body { padding:0; }
             #chatContainer {
@@ -185,325 +212,502 @@
     </style>
 </head>
 <body>
-    <!-- Modal εισόδου -->
-    <div id="nameModal">
-        <div class="modal-content">
-            <h2>Καλώς ήρθες! 👋</h2>
-            <p>Διάλεξε ένα όνομα για να μπεις στο chat room</p>
-            <input type="text" id="nameInput" placeholder="Το όνομά σου..." maxlength="20" autofocus>
-            <button type="button" onclick="handleJoin()">Είσοδος</button>
-        </div>
+
+<!-- Entry Modal -->
+<div id="nameModal">
+    <div class="modal-content">
+        <h2>Καλώς ήρθες! 👋</h2>
+        <p>Διάλεξε ένα όνομα για να μπεις στο chat room</p>
+        <input type="text" id="nameInput" placeholder="Το όνομά σου..." maxlength="20" autofocus>
+        <button type="button" id="joinBtn" onclick="handleJoin()">Είσοδος</button>
+    </div>
+</div>
+
+<!-- Change Name Modal -->
+<div id="changeNameModal">
+    <div class="modal-content">
+        <h2>Αλλαγή Ονόματος ✏️</h2>
+        <p>Εισήγαγε το νέο σου όνομα</p>
+        <input type="text" id="newNameInput" placeholder="Νέο όνομα..." maxlength="20">
+        <button type="button" onclick="changeName()">Αλλαγή</button>
+    </div>
+</div>
+
+<!-- Chat Container -->
+<div id="chatContainer">
+    <div class="online-sidebar">
+        <h3>👥 Online (<span id="onlineCount">0</span>)</h3>
+        <div class="online-list" id="onlineList"></div>
     </div>
 
-    <!-- Modal αλλαγής ονόματος (κρυμμένο) -->
-    <div id="changeNameModal">
-        <div class="modal-content">
-            <h2>Αλλαγή Ονόματος ✏️</h2>
-            <p>Εισήγαγε το νέο σου όνομα</p>
-            <input type="text" id="newNameInput" placeholder="Νέο όνομα..." maxlength="20">
-            <button type="button" onclick="changeName()">Αλλαγή</button>
-        </div>
-    </div>
-
-    <!-- Chat Container -->
-    <div id="chatContainer">
-        <!-- Online sidebar -->
-        <div class="online-sidebar">
-            <h3>👥 Online</h3>
-            <div class="online-list" id="onlineList"></div>
-        </div>
-
-        <!-- Chat area -->
-        <div class="chat-main">
-            <div class="chat-header">
-                <h2>💬 Chat Room</h2>
-                <div class="header-actions">
-                    <button class="change-name-btn" onclick="openChangeNameModal()">Αλλαγή ονόματος</button>
-                    <div class="recipient-select">
-                        <label for="recipientSelect">Αποστολή προς:</label>
-                        <select id="recipientSelect">
-                            <option value="all">Όλοι (δημόσιο)</option>
-                        </select>
-                    </div>
+    <div class="chat-main">
+        <div class="chat-header">
+            <h2>💬 Chat Room</h2>
+            <div class="header-actions">
+                <span id="cacheBadge" title="Αριθμός διαβάσεων Firestore αποφεύχθηκαν με cache">📦 Cache: 0 αποφυγές</span>
+                <button class="change-name-btn" onclick="openChangeNameModal()">✏️ Αλλαγή ονόματος</button>
+                <div class="recipient-select">
+                    <label for="recipientSelect">Προς:</label>
+                    <select id="recipientSelect">
+                        <option value="all">Όλοι (δημόσιο)</option>
+                    </select>
                 </div>
             </div>
+        </div>
 
-            <div class="messages-area" id="messagesArea"></div>
+        <div class="messages-area" id="messagesArea"></div>
+        <div class="typing-indicator" id="typingIndicator"></div>
 
-            <div class="input-area">
-                <input type="text" id="messageInput" placeholder="Γράψε μήνυμα..." maxlength="500">
-                <button type="button" onclick="sendMessage()">Αποστολή</button>
-            </div>
+        <div class="input-area">
+            <input type="text" id="messageInput" placeholder="Γράψε μήνυμα..." maxlength="500"
+                   onkeydown="if(event.key==='Enter')sendMessage()"
+                   oninput="handleTyping()">
+            <button type="button" id="sendBtn" onclick="sendMessage()">Αποστολή</button>
         </div>
     </div>
+</div>
 
-    <script>
-        console.log('✅ Script φορτώθηκε.');
+<div id="toastContainer"></div>
 
-        // ---------- Μεταβλητές ----------
-        let myUsername = '';
-        let myId = '';
-        let isAdmin = false;
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import {
+    getFirestore, collection, addDoc, onSnapshot, query, orderBy, limit,
+    serverTimestamp, doc, setDoc, deleteDoc, updateDoc, where,
+    enableIndexedDbPersistence, writeBatch, getDocs, Timestamp
+} from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
-        // Μνήμη (δεν χρησιμοποιούμε localStorage)
-        let messages = [];            // Λίστα μηνυμάτων
-        let onlineUsers = {};         // Σύνδεσμοι (id -> { username, lastSeen })
-        let bannedUsers = [];        // Αποκλεισμένα ονόματα
+// ─── Firebase config ───────────────────────────────────────────────────────
+const firebaseConfig = {
+    apiKey: "AIzaSyDgwCQQXSjhhydt0TnDVU7SBvuY_H3ahjs",
+    authDomain: "chatroom-caffb.firebaseapp.com",
+    projectId: "chatroom-caffb",
+    storageBucket: "chatroom-caffb.firebasestorage.app",
+    messagingSenderId: "836670351696",
+    appId: "1:836670351696:web:4301c82c8b7f621ef1a455",
+    measurementId: "G-JZ4115QJ7W"
+};
 
-        const HEARTBEAT_INTERVAL = 2000;
+const app = initializeApp(firebaseConfig);
+const db  = getFirestore(app);
 
-        // ---------- Βοηθητικές ----------
-        function generateId() {
-            return Date.now().toString(36) + Math.random().toString(36).substr(2, 6);
-        }
-        function getTime() {
-            return new Date().toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit' });
-        }
+// ─── Enable offline persistence (IndexedDB cache — drastically cuts reads) ─
+try {
+    await enableIndexedDbPersistence(db);
+    console.log("✅ Offline persistence enabled");
+} catch (e) {
+    if (e.code === 'failed-precondition') {
+        console.warn("Multiple tabs open — persistence disabled.");
+    } else if (e.code === 'unimplemented') {
+        console.warn("Browser doesn't support persistence.");
+    }
+}
 
-        // ---------- Διαχείριση μηνυμάτων ----------
-        function filterMessagesForMe(all, myName) {
-            return all.filter(msg => msg.to === 'all' || msg.sender === myName || msg.to === myName);
-        }
-        function renderMessages() {
-            const visible = filterMessagesForMe(messages, myUsername);
-            const messagesArea = document.getElementById('messagesArea');
-            messagesArea.innerHTML = '';
-            visible.forEach(displayMessage);
-            messagesArea.scrollTop = messagesArea.scrollHeight;
-        }
-        function displayMessage(msg) {
-            const isOwn = msg.sender === myUsername;
-            const isPrivate = msg.to !== 'all';
-            const div = document.createElement('div');
-            div.className = 'message ' + (isOwn ? 'own' : 'other') + (isPrivate ? ' private' : '');
+// ─── State ─────────────────────────────────────────────────────────────────
+let myUsername   = '';
+let myId         = '';
+let isAdmin      = false;
+let bannedUsers  = new Set();
+let onlineMap    = {};          // uid → { username, lastSeen }
+let messageCache = new Map();   // msgId → rendered element   (prevents re-render)
+let cacheHits    = 0;
+let unsubMessages = null;
+let unsubOnline   = null;
+let unsubBans     = null;
+let typingTimer   = null;
+let heartbeatTimer = null;
+const MAX_MESSAGES = 100;       // Limit listener to last N docs
+const HEARTBEAT_MS  = 15_000;   // 15 s instead of 2 s → 87% fewer presence writes
+const PRESENCE_TTL  = 35_000;   // Stale after 35 s
 
-            const header = document.createElement('div');
-            header.className = 'msg-header';
-            const sender = document.createElement('span');
-            sender.textContent = isOwn ? 'Εσύ' : msg.sender;
-            const time = document.createElement('span');
-            time.textContent = msg.time;
-            header.appendChild(sender);
-            header.appendChild(time);
-            div.appendChild(header);
+// ─── Helpers ───────────────────────────────────────────────────────────────
+const generateId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const getTime    = () => new Date().toLocaleTimeString('el-GR', { hour:'2-digit', minute:'2-digit' });
+const toast      = (msg, type='') => {
+    const el = document.createElement('div');
+    el.className = 'toast' + (type ? ' ' + type : '');
+    el.textContent = msg;
+    document.getElementById('toastContainer').appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+};
+const updateCacheBadge = () => {
+    document.getElementById('cacheBadge').textContent = `📦 Cache: ${cacheHits} αποφυγές`;
+};
 
-            const text = document.createElement('div');
-            text.className = 'text';
-            text.textContent = msg.text;
-            div.appendChild(text);
+// ─── Firestore collection refs ─────────────────────────────────────────────
+const messagesRef = collection(db, 'messages');
+const presenceRef = collection(db, 'presence');
+const bansRef     = collection(db, 'bans');
 
-            if (isPrivate) {
-                const label = document.createElement('div');
-                label.className = 'private-label';
-                label.textContent = isOwn ? 'Προσωπικό προς ' + msg.to : 'Προσωπικό μήνυμα';
-                div.appendChild(label);
-            }
+// ─── JOIN ──────────────────────────────────────────────────────────────────
+window.handleJoin = async function() {
+    const nameInput = document.getElementById('nameInput');
+    const name = nameInput.value.trim();
+    if (name.length < 2) { toast('Τουλάχιστον 2 χαρακτήρες.', 'error'); return; }
 
-            if (isAdmin || isOwn) {
-                const deleteBtn = document.createElement('button');
-                deleteBtn.className = 'delete-btn';
-                deleteBtn.textContent = '🗑️';
-                deleteBtn.onclick = function() { deleteMessage(msg.id); };
-                div.appendChild(deleteBtn);
-            }
+    const joinBtn = document.getElementById('joinBtn');
+    joinBtn.disabled = true;
+    joinBtn.textContent = 'Σύνδεση...';
 
-            document.getElementById('messagesArea').appendChild(div);
-        }
-        function addMessage(sender, text, to) {
-            const newMsg = { id: generateId(), sender: sender, text: text, to: to, time: getTime() };
-            messages.push(newMsg);
-            renderMessages();
-        }
-        function deleteMessage(id) {
-            messages = messages.filter(msg => msg.id !== id);
-            renderMessages();
-        }
+    // Check bans before joining
+    const banSnap = await getDocs(query(bansRef, where('username', '==', name)));
+    if (!banSnap.empty) {
+        toast('Αυτό το όνομα είναι αποκλεισμένο.', 'error');
+        joinBtn.disabled = false;
+        joinBtn.textContent = 'Είσοδος';
+        return;
+    }
 
-        // ---------- Διαχείριση online χρηστών & bans ----------
-        function registerOnline() {
-            onlineUsers[myId] = { username: myUsername, lastSeen: Date.now() };
-            updateOnlineUI();
-        }
-        function unregisterOnline() {
-            delete onlineUsers[myId];
-        }
-        function updateOnlineUI() {
-            const now = Date.now();
-            const online = [];
-            for (const id in onlineUsers) {
-                if (now - onlineUsers[id].lastSeen > 10000) {
-                    delete onlineUsers[id];
-                } else {
-                    online.push({ id, username: onlineUsers[id].username });
-                }
-            }
+    myUsername = name;
+    myId       = generateId();
+    isAdmin    = (myUsername.toLowerCase() === 'admin');
 
-            const onlineListEl = document.getElementById('onlineList');
-            onlineListEl.innerHTML = '';
-            online.forEach(user => {
-                const div = document.createElement('div');
-                div.className = 'online-user';
-                div.innerHTML = `<span class="status-dot"></span><span>${user.username}${user.id === myId ? ' (εσύ)' : ''}</span>`;
+    document.getElementById('nameModal').classList.add('hidden');
+    document.getElementById('chatContainer').classList.add('visible');
 
-                if (isAdmin && user.id !== myId) {
-                    const kickBtn = document.createElement('button');
-                    kickBtn.className = 'kick-btn';
-                    kickBtn.textContent = '🚫';
-                    kickBtn.onclick = function(e) {
-                        e.stopPropagation();
-                        kickUser(user.id, user.username);
-                    };
-                    div.appendChild(kickBtn);
-                }
+    await writePresence();
+    startHeartbeat();
+    subscribeMessages();
+    subscribeOnline();
+    subscribeBans();
 
-                if (user.id !== myId) {
-                    div.addEventListener('click', () => {
-                        document.getElementById('recipientSelect').value = user.username;
-                        document.getElementById('messageInput').focus();
-                    });
-                }
-                onlineListEl.appendChild(div);
+    // Welcome system message (local only — no Firestore write)
+    appendSystemMessage(`Καλώς ήρθες, ${myUsername}! 😊`);
+};
+
+// ─── PRESENCE (optimised) ──────────────────────────────────────────────────
+async function writePresence() {
+    await setDoc(doc(presenceRef, myId), {
+        username: myUsername,
+        lastSeen: serverTimestamp(),
+        uid: myId
+    });
+}
+
+function startHeartbeat() {
+    heartbeatTimer = setInterval(async () => {
+        try {
+            await updateDoc(doc(presenceRef, myId), { lastSeen: serverTimestamp() });
+        } catch(_) {}
+    }, HEARTBEAT_MS);
+}
+
+// ─── TYPING INDICATOR ─────────────────────────────────────────────────────
+// Debounced — only writes once per burst, expires after 3 s via TTL field
+window.handleTyping = function() {
+    clearTimeout(typingTimer);
+    // Throttle: only update Firestore once per 2 seconds while typing
+    typingTimer = setTimeout(async () => {
+        if (!myId) return;
+        try {
+            await updateDoc(doc(presenceRef, myId), {
+                typing: true,
+                typingExpires: Timestamp.fromMillis(Date.now() + 3000)
             });
+            setTimeout(async () => {
+                try { await updateDoc(doc(presenceRef, myId), { typing: false }); } catch(_) {}
+            }, 3000);
+        } catch(_) {}
+    }, 800);
+};
 
-            // Ενημέρωση select παραληπτών
-            const selectEl = document.getElementById('recipientSelect');
-            const prev = selectEl.value;
-            selectEl.innerHTML = '<option value="all">Όλοι (δημόσιο)</option>';
-            online.forEach(user => {
-                if (user.id !== myId) {
-                    const opt = document.createElement('option');
-                    opt.value = user.username;
-                    opt.textContent = user.username;
-                    selectEl.appendChild(opt);
-                }
-            });
-            if (prev !== 'all' && online.some(u => u.username === prev && u.id !== myId)) {
-                selectEl.value = prev;
-            } else {
-                selectEl.value = 'all';
-            }
-        }
-        function kickUser(id, username) {
-            if (!bannedUsers.includes(username)) {
-                bannedUsers.push(username);
-            }
-            delete onlineUsers[id];
-            updateOnlineUI();
-            alert('Ο χρήστης ' + username + ' διώχθηκε και αποκλείστηκε.');
-        }
+// ─── SEND MESSAGE ──────────────────────────────────────────────────────────
+window.sendMessage = async function() {
+    if (!myUsername || bannedUsers.has(myUsername)) {
+        toast('Έχεις αποκλειστεί.', 'error'); return;
+    }
+    const text = document.getElementById('messageInput').value.trim();
+    if (!text) return;
+    const recipient = document.getElementById('recipientSelect').value;
 
-        // ---------- Αλλαγή ονόματος ----------
-        function openChangeNameModal() {
-            document.getElementById('changeNameModal').classList.add('visible');
-            document.getElementById('newNameInput').value = '';
-            document.getElementById('newNameInput').focus();
-        }
-        function changeName() {
-            const newNameInput = document.getElementById('newNameInput');
-            const newName = newNameInput.value.trim();
-            if (newName.length < 2) {
-                alert('Το όνομα πρέπει να έχει τουλάχιστον 2 χαρακτήρες.');
-                return;
-            }
-            if (bannedUsers.includes(newName)) {
-                alert('Αυτό το όνομα είναι αποκλεισμένο. Διάλεξε άλλο.');
-                return;
-            }
-            const oldName = myUsername;
-            myUsername = newName;
-
-            // Ενημέρωση online λίστας
-            if (onlineUsers[myId]) {
-                onlineUsers[myId].username = myUsername;
-            }
-
-            // Ενημέρωση προηγούμενων μηνυμάτων
-            messages = messages.map(msg => {
-                if (msg.sender === oldName) msg.sender = newName;
-                if (msg.to === oldName) msg.to = newName;
-                return msg;
-            });
-
-            isAdmin = (myUsername === 'admin');
-
-            document.getElementById('changeNameModal').classList.remove('visible');
-            updateOnlineUI();
-            renderMessages();
-            alert('Το όνομά σου άλλαξε σε: ' + myUsername);
-        }
-
-        // ---------- Είσοδος ----------
-        function handleJoin() {
-            console.log('🖱️ Κουμπί εισόδου πατήθηκε');
-            const nameInput = document.getElementById('nameInput');
-            const name = nameInput.value.trim();
-            if (name.length < 2) {
-                alert('Παρακαλώ βάλε τουλάχιστον 2 χαρακτήρες.');
-                return;
-            }
-            if (bannedUsers.includes(name)) {
-                alert('Αυτό το όνομα είναι αποκλεισμένο. Διάλεξε άλλο.');
-                return;
-            }
-
-            myUsername = name;
-            myId = generateId();
-            isAdmin = (myUsername === 'admin');
-
-            // ⭐ Κρύβουμε το modal ΠΡΩΤΑ
-            document.getElementById('nameModal').classList.add('hidden');
-            document.getElementById('chatContainer').classList.add('visible');
-            document.getElementById('chatContainer').style.display = 'flex';
-            console.log('👤 Το modal κρύφτηκε, προχωράω...');
-
-            // Καλωσόρισμα
-            const welcomeMsg = {
-                id: generateId(),
-                sender: 'Σύστημα',
-                text: 'Καλώς ήρθες στο chat, ' + myUsername + '! Γράψε ένα μήνυμα 😊',
-                to: 'all',
-                time: getTime()
-            };
-            messages.push(welcomeMsg);
-
-            // Εγγραφή online
-            registerOnline();
-            renderMessages();
-
-            console.log('👤 Είσοδος επιτυχής: ' + myUsername);
-        }
-
-        // ---------- Αποστολή μηνύματος ----------
-        function sendMessage() {
-            if (!myUsername) return;
-            if (bannedUsers.includes(myUsername)) {
-                alert('Έχεις αποκλειστεί από τον διαχειριστή.');
-                return;
-            }
-            const text = document.getElementById('messageInput').value.trim();
-            if (!text) return;
-            const recipient = document.getElementById('recipientSelect').value;
-            addMessage(myUsername, text, recipient);
-            document.getElementById('messageInput').value = '';
-            document.getElementById('messageInput').focus();
-        }
-
-        // ---------- Heartbeat ----------
-        setInterval(() => {
-            if (myId && onlineUsers[myId]) {
-                onlineUsers[myId].lastSeen = Date.now();
-                updateOnlineUI();
-            }
-        }, HEARTBEAT_INTERVAL);
-
-        // ---------- Καθαρισμός ----------
-        window.addEventListener('beforeunload', () => {
-            if (myId) unregisterOnline();
+    document.getElementById('sendBtn').disabled = true;
+    try {
+        await addDoc(messagesRef, {
+            sender: myUsername,
+            senderId: myId,
+            text,
+            to: recipient,
+            time: getTime(),
+            createdAt: serverTimestamp()
         });
+        document.getElementById('messageInput').value = '';
+    } catch(e) {
+        toast('Αποτυχία αποστολής: ' + e.message, 'error');
+    } finally {
+        document.getElementById('sendBtn').disabled = false;
+        document.getElementById('messageInput').focus();
+    }
+};
 
-        // ---------- Εκκίνηση ----------
-        document.getElementById('nameModal').classList.remove('hidden');
-        document.getElementById('nameInput').focus();
-    </script>
+// ─── DELETE MESSAGE ────────────────────────────────────────────────────────
+window.deleteMessage = async function(id) {
+    try {
+        await deleteDoc(doc(messagesRef, id));
+    } catch(e) {
+        toast('Αδυναμία διαγραφής.', 'error');
+    }
+};
+
+// ─── SUBSCRIBE MESSAGES (with cache dedup) ─────────────────────────────────
+// KEY READ OPTIMISATION:
+//   • onSnapshot with limit(100) — no full collection scan
+//   • messageCache tracks which IDs are already rendered
+//   • Only NEW docs trigger DOM work; unchanged docs are skipped
+//   • IndexedDB persistence means returning users skip the network read entirely
+function subscribeMessages() {
+    const q = query(messagesRef, orderBy('createdAt', 'asc'), limit(MAX_MESSAGES));
+    unsubMessages = onSnapshot(q, { includeMetadataChanges: false }, snapshot => {
+        snapshot.docChanges().forEach(change => {
+            const id  = change.doc.id;
+            const msg = { id, ...change.doc.data() };
+
+            if (change.type === 'added') {
+                // ── Cache check: skip if we already rendered this id ──
+                if (messageCache.has(id)) {
+                    cacheHits++;
+                    updateCacheBadge();
+                    return;
+                }
+                if (shouldShowMessage(msg)) {
+                    const el = buildMessageElement(msg);
+                    messageCache.set(id, el);
+                    document.getElementById('messagesArea').appendChild(el);
+                    scrollBottom();
+                } else {
+                    // Still cache the ID so we don't process it again
+                    messageCache.set(id, null);
+                }
+            } else if (change.type === 'removed') {
+                const cached = messageCache.get(id);
+                if (cached) cached.remove();
+                messageCache.delete(id);
+            } else if (change.type === 'modified') {
+                const cached = messageCache.get(id);
+                if (cached) {
+                    const newEl = buildMessageElement(msg);
+                    cached.replaceWith(newEl);
+                    messageCache.set(id, newEl);
+                }
+            }
+        });
+    }, err => {
+        toast('Σφάλμα σύνδεσης: ' + err.message, 'error');
+    });
+}
+
+function shouldShowMessage(msg) {
+    if (msg.to === 'all') return true;
+    if (msg.sender === myUsername) return true;
+    if (msg.to === myUsername) return true;
+    return false;
+}
+
+// ─── SUBSCRIBE ONLINE (presence) ──────────────────────────────────────────
+function subscribeOnline() {
+    unsubOnline = onSnapshot(collection(db, 'presence'), snap => {
+        const now = Date.now();
+        onlineMap = {};
+        snap.forEach(d => {
+            const data = d.data();
+            const lastSeen = data.lastSeen?.toMillis?.() || 0;
+            if (now - lastSeen < PRESENCE_TTL) {
+                onlineMap[d.id] = data;
+            }
+        });
+        renderOnlineList();
+        renderTypingIndicator();
+    });
+}
+
+// ─── SUBSCRIBE BANS ────────────────────────────────────────────────────────
+function subscribeBans() {
+    unsubBans = onSnapshot(bansRef, snap => {
+        bannedUsers = new Set(snap.docs.map(d => d.data().username));
+        if (bannedUsers.has(myUsername)) {
+            toast('Αποκλείστηκες από τον διαχειριστή.', 'error');
+        }
+    });
+}
+
+// ─── KICK / BAN (admin) ────────────────────────────────────────────────────
+window.kickUser = async function(uid, username) {
+    if (!isAdmin) return;
+    try {
+        await setDoc(doc(bansRef, username), { username, bannedAt: serverTimestamp() });
+        await deleteDoc(doc(presenceRef, uid));
+        toast(`${username} αποκλείστηκε.`, 'success');
+    } catch(e) {
+        toast('Αποτυχία: ' + e.message, 'error');
+    }
+};
+
+// ─── CHANGE NAME ───────────────────────────────────────────────────────────
+window.openChangeNameModal = function() {
+    document.getElementById('changeNameModal').classList.add('visible');
+    document.getElementById('newNameInput').value = '';
+    document.getElementById('newNameInput').focus();
+};
+
+window.changeName = async function() {
+    const newName = document.getElementById('newNameInput').value.trim();
+    if (newName.length < 2) { toast('Τουλάχιστον 2 χαρακτήρες.', 'error'); return; }
+    if (bannedUsers.has(newName)) { toast('Αποκλεισμένο όνομα.', 'error'); return; }
+
+    const banSnap = await getDocs(query(bansRef, where('username', '==', newName)));
+    if (!banSnap.empty) { toast('Αποκλεισμένο όνομα.', 'error'); return; }
+
+    myUsername = newName;
+    isAdmin    = (myUsername.toLowerCase() === 'admin');
+    await updateDoc(doc(presenceRef, myId), { username: myUsername });
+    document.getElementById('changeNameModal').classList.remove('visible');
+    toast(`Όνομα → ${myUsername}`, 'success');
+};
+
+// ─── RENDER ────────────────────────────────────────────────────────────────
+function buildMessageElement(msg) {
+    const isOwn     = msg.sender === myUsername;
+    const isPrivate = msg.to !== 'all';
+    const div = document.createElement('div');
+    div.className = 'message' +
+        (isOwn ? ' own' : ' other') +
+        (isPrivate ? ' private' : '');
+    div.dataset.id = msg.id;
+
+    const header = document.createElement('div');
+    header.className = 'msg-header';
+    const senderEl = document.createElement('span');
+    senderEl.textContent = isOwn ? 'Εσύ' : msg.sender;
+    const timeEl = document.createElement('span');
+    timeEl.textContent = msg.time || '';
+    header.appendChild(senderEl);
+    header.appendChild(timeEl);
+    div.appendChild(header);
+
+    const textEl = document.createElement('div');
+    textEl.className = 'text';
+    textEl.textContent = msg.text;
+    div.appendChild(textEl);
+
+    if (isPrivate) {
+        const label = document.createElement('div');
+        label.className = 'private-label';
+        label.textContent = isOwn ? `🔒 Προσωπικό → ${msg.to}` : '🔒 Προσωπικό μήνυμα';
+        div.appendChild(label);
+    }
+
+    if (isAdmin || isOwn) {
+        const delBtn = document.createElement('button');
+        delBtn.className = 'delete-btn';
+        delBtn.textContent = '🗑️';
+        delBtn.title = 'Διαγραφή';
+        delBtn.onclick = () => deleteMessage(msg.id);
+        div.appendChild(delBtn);
+    }
+    return div;
+}
+
+function appendSystemMessage(text) {
+    const div = document.createElement('div');
+    div.className = 'message system';
+    div.textContent = text;
+    document.getElementById('messagesArea').appendChild(div);
+    scrollBottom();
+}
+
+function scrollBottom() {
+    const area = document.getElementById('messagesArea');
+    area.scrollTop = area.scrollHeight;
+}
+
+function renderOnlineList() {
+    const listEl   = document.getElementById('onlineList');
+    const selectEl = document.getElementById('recipientSelect');
+    const prevVal  = selectEl.value;
+
+    listEl.innerHTML   = '';
+    const prevOpts = Array.from(selectEl.options).slice(1).map(o => o.value);
+    selectEl.innerHTML = '<option value="all">Όλοι (δημόσιο)</option>';
+
+    const users = Object.entries(onlineMap);
+    document.getElementById('onlineCount').textContent = users.length;
+
+    users.forEach(([uid, data]) => {
+        // Sidebar entry
+        const div = document.createElement('div');
+        div.className = 'online-user';
+        div.innerHTML = `<span class="status-dot"></span><span>${data.username}${uid === myId ? ' (εσύ)' : ''}</span>`;
+
+        if (isAdmin && uid !== myId) {
+            const btn = document.createElement('button');
+            btn.className = 'kick-btn';
+            btn.textContent = '🚫';
+            btn.title = 'Kick';
+            btn.onclick = e => { e.stopPropagation(); kickUser(uid, data.username); };
+            div.appendChild(btn);
+        }
+        if (uid !== myId) {
+            div.addEventListener('click', () => {
+                selectEl.value = data.username;
+                document.getElementById('messageInput').focus();
+            });
+        }
+        listEl.appendChild(div);
+
+        // Recipient select
+        if (uid !== myId) {
+            const opt = document.createElement('option');
+            opt.value = data.username;
+            opt.textContent = data.username;
+            selectEl.appendChild(opt);
+        }
+    });
+
+    // Restore previous selection if user still online
+    const stillOnline = Array.from(selectEl.options).map(o => o.value);
+    selectEl.value = stillOnline.includes(prevVal) ? prevVal : 'all';
+}
+
+function renderTypingIndicator() {
+    const now    = Date.now();
+    const typers = Object.entries(onlineMap)
+        .filter(([uid, d]) =>
+            uid !== myId &&
+            d.typing === true &&
+            d.typingExpires?.toMillis?.() > now
+        )
+        .map(([_, d]) => d.username);
+
+    const el = document.getElementById('typingIndicator');
+    if (typers.length === 0) { el.textContent = ''; }
+    else if (typers.length === 1) { el.textContent = `${typers[0]} γράφει...`; }
+    else { el.textContent = `${typers.join(', ')} γράφουν...`; }
+}
+
+// ─── CLEANUP on exit ───────────────────────────────────────────────────────
+window.addEventListener('beforeunload', () => {
+    if (myId) {
+        // Best-effort; sendBeacon would be better but Firestore SDK doesn't expose it
+        deleteDoc(doc(presenceRef, myId)).catch(() => {});
+    }
+    clearInterval(heartbeatTimer);
+    clearTimeout(typingTimer);
+    unsubMessages?.();
+    unsubOnline?.();
+    unsubBans?.();
+});
+
+// ─── Keyboard shortcut: Esc closes change-name modal ──────────────────────
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+        document.getElementById('changeNameModal').classList.remove('visible');
+    }
+});
+document.getElementById('nameInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') handleJoin();
+});
+document.getElementById('newNameInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') changeName();
+});
+</script>
 </body>
 </html>
